@@ -8,5 +8,6 @@
 - Retained the source v1.0.3 same-directory temporary backup fix for atomic logging configuration replacement.
 - Retained source v1.0.2 log-derived Web Remote identity correlation and periodic UDF publication.
 - Added public setup, removal, validation and privacy documentation.
+- Docs: added illustrative banner images to README (no payload change).
 
 Windows runtime validation is pending. Existing detection and UI limitations remain.
