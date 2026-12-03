@@ -4,6 +4,14 @@
 
 Shows a movable, semi-transparent banner on Windows endpoints while a Datto **Web Remote** or **Splashtop** session is active. It also writes the active technicians (first name plus last initial) to a Datto RMM device **UDF**, so you can see who is connected from the RMM console.
 
+## What it looks like
+
+![Illustration of the banner at the top of a Windows desktop](banner.png)
+
+*Illustration with a placeholder technician name. Drag to move. Double-click or right-click to minimize.*
+
+![Illustration of the minimized banner](banner-minimized.png)
+
 ## Contents
 
 - [Requirements](#requirements)
