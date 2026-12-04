@@ -18,7 +18,7 @@ foreach ($file in $files) {
 }
 if (!(Test-Path 'HKLM:\SOFTWARE\CentraStage')) { throw 'Datto RMM registry key missing.' }
 # Increment for every payload release.
-$ComponentVersion = [version]'1.0.3'
+$ComponentVersion = [version]'1.0.4'
 $versionKey = 'HKLM:\SOFTWARE\RemoteSessionMonitor'
 $appKey = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\RemoteSessionMonitor'
 $existingSlot = Get-ItemPropertyValue -Path $versionKey -Name UdfSlot -ErrorAction SilentlyContinue
@@ -106,13 +106,91 @@ Register-ScheduledTask -TaskName $names[0] -Action $monitorAction -Trigger (New-
 Register-ScheduledTask -TaskName $names[1] -Action $bannerAction -Trigger (New-ScheduledTaskTrigger -AtLogOn) -Principal (New-ScheduledTaskPrincipal -GroupId 'S-1-5-32-545' -RunLevel Limited) -Settings $bannerSettings -Force | Out-Null
 $null = New-Item -Path $versionKey -Force
 $null = New-ItemProperty -Path $versionKey -Name UdfSlot -Value $UdfSlot -PropertyType DWord -Force
+# Submit one start request. A queued task is already scheduled to run.
+$startRequestedUtc = [datetime]::UtcNow
+$timer = [Diagnostics.Stopwatch]::StartNew()
 Start-ScheduledTask -TaskName $names[0]
 try { Start-ScheduledTask -TaskName $names[1] } catch { Write-Warning 'Banner immediate start unavailable; it will start at next interactive logon.' }
-Start-Sleep -Seconds 8
+$timeoutSeconds = 1200
+$pollSeconds = 5
+$nextProgress = 0
+$runningPid = $null
+$runningSince = 0
+$firstHeartbeat = $null
+$readySince = $null
+$readyRetried = $false
+$verified = $false
+$lastDetail = 'Start requested'
+$monitorPath = Join-Path $install 'Monitor.ps1'
+$statePath = Join-Path $data 'state.json'
+Write-Output 'Monitor start requested. Waiting up to 20 minutes for runtime verification.'
+while ($timer.Elapsed.TotalSeconds -lt $timeoutSeconds) {
+    $elapsed = $timer.Elapsed.TotalSeconds
+    $task = Get-ScheduledTask -TaskName $names[0] -ErrorAction SilentlyContinue
+    if (!$task) { throw 'Monitor verification failed: scheduled task is missing.' }
+    $taskState = [string]$task.State
+    if ($taskState -eq 'Disabled') { throw 'Monitor verification failed: scheduled task is disabled.' }
+    $info = Get-ScheduledTaskInfo -TaskName $names[0]
+    $lastDetail = "State=$taskState; LastTaskResult=$($info.LastTaskResult); LastRunTime=$($info.LastRunTime)"
+    if ($taskState -eq 'Running') {
+        $readySince = $null
+        $processes = @(Get-CimInstance Win32_Process -Filter "Name='powershell.exe' AND SessionId=0" | Where-Object {
+            $_.CommandLine -and $_.CommandLine.IndexOf(('"' + $monitorPath + '"'), [StringComparison]::OrdinalIgnoreCase) -ge 0
+        })
+        $proc = $processes | Where-Object { $_.CreationDate.ToUniversalTime() -ge $startRequestedUtc.AddSeconds(-2) } | Select-Object -First 1
+        if ($proc) {
+            if ($runningPid -ne $proc.ProcessId) {
+                $runningPid = $proc.ProcessId
+                $runningSince = $elapsed
+                $firstHeartbeat = $null
+            }
+            try {
+                $state = Get-Content -LiteralPath $statePath -Raw -ErrorAction Stop | ConvertFrom-Json -ErrorAction Stop
+                $updated = ([datetime]$state.Updated).ToUniversalTime()
+                $age = ([datetime]::UtcNow - $updated).TotalSeconds
+                if ($updated -ge $startRequestedUtc -and $updated -ge $proc.CreationDate.ToUniversalTime().AddSeconds(-2) -and $age -ge -2 -and $age -le 30) {
+                    if ($null -eq $firstHeartbeat) { $firstHeartbeat = $updated }
+                    elseif ($updated -gt $firstHeartbeat -and ($elapsed - $runningSince) -ge 5) {
+                        $verified = $true
+                        Write-Output "Monitor process $runningPid verified; state heartbeat advancing."
+                        break
+                    }
+                }
+            } catch { $lastDetail += '; state not yet readable' }
+        } else {
+            $runningPid = $null
+            $firstHeartbeat = $null
+            $lastDetail += '; new monitor process not yet detected'
+        }
+    } else {
+        $runningPid = $null
+        $firstHeartbeat = $null
+        if ($taskState -eq 'Ready') {
+            if ($null -eq $readySince) { $readySince = $elapsed }
+            # Allow the configured three one-minute automatic restart attempts.
+            # Only submit one additional manual request if no new execution occurred.
+            if (!$readyRetried -and ($elapsed - $readySince) -ge 15 -and $info.LastRunTime.ToUniversalTime() -lt $startRequestedUtc.AddSeconds(-2)) {
+                $readyRetried = $true
+                Write-Output 'Monitor is Ready without a new run. Submitting one additional start request.'
+                Start-ScheduledTask -TaskName $names[0]
+                $readySince = $elapsed
+            } elseif (($elapsed - $readySince) -ge 240 -and $info.LastRunTime.ToUniversalTime() -ge $startRequestedUtc.AddSeconds(-2)) {
+                throw "Monitor stopped and did not recover during the restart grace period. $lastDetail"
+            }
+        } else { $readySince = $null }
+    }
+    if ($elapsed -ge $nextProgress) {
+        Write-Output ("Monitor verification: elapsed {0}s; {1}" -f [int]$elapsed, $lastDetail)
+        $nextProgress = $elapsed + 60
+    }
+    Start-Sleep -Seconds $pollSeconds
+}
 Get-ScheduledTask -TaskName $names | Format-Table TaskName,State | Out-String | Write-Output
-if((Get-ScheduledTask -TaskName $names[0]).State -ne 'Running'){throw 'Monitor failed to stay running.'}
-$state=Get-Content -LiteralPath (Join-Path $data 'state.json') -Raw | ConvertFrom-Json
-if(([datetime]::UtcNow-([datetime]$state.Updated).ToUniversalTime()).TotalSeconds -gt 30){throw 'Monitor state is stale.'}
+if (!$verified) {
+    $errorLog = Join-Path $data 'monitor-error.log'
+    if (Test-Path -LiteralPath $errorLog) { Get-Content -LiteralPath $errorLog -Tail 5 -ErrorAction SilentlyContinue | Write-Output }
+    throw "Monitor startup verification timed out after 20 minutes. $lastDetail. Installation files and tasks configured; runtime not verified. Any queued start request remains active."
+}
 # Commit version only after the monitor passes startup verification.
 $null = New-Item -Path $appKey -Force
 $properties = @{
