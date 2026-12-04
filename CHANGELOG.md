@@ -16,5 +16,3 @@
 - Web Remote technician identity is correlated from log events by session GUID, and the UDF is republished periodically.
 - Added public setup, removal, validation and privacy documentation.
 - Docs: added illustrative banner images to README (no payload change).
-
-Windows runtime validation is pending. Existing detection and UDF limitations remain.
