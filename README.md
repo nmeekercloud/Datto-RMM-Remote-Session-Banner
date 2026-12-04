@@ -1,6 +1,6 @@
 # Datto RMM Remote Session Banner
 
-> **Public beta (v1.0.3).** Unofficial community project, not affiliated with or supported by Datto or Kaseya. Not yet validated against a live Datto tenant. Test on a non-production device first.
+> **Public beta (v1.0.4).** Unofficial community project, not affiliated with or supported by Datto or Kaseya. Not yet validated against a live Datto tenant. Test on a non-production device first.
 
 Shows a movable, semi-transparent banner on Windows endpoints while a Datto **Web Remote** or **Splashtop** session is active. It also writes the active technicians (first name plus last initial) to a Datto RMM device **UDF**, so you can see who is connected from the RMM console.
 
@@ -68,7 +68,8 @@ You will create two components. Install is required. Uninstall is strongly recom
    | `usrUdfSlot` | String | `21` | UDF slot number (1-30) |
 
    Leave it out to use slot 21. Whatever value you choose, use the **same value in every job** for this component.
-6. Save the component.
+6. Set the component **Timeout** to **1800** seconds. The installer waits up to 20 minutes for the monitor to start, so the default timeout is too short.
+7. Save the component.
 
 ### Step 2: Create the Uninstall component
 
@@ -82,8 +83,8 @@ You will create two components. Install is required. Uninstall is strongly recom
 1. Open your test device and run a **Quick Job** with the **[WIN] Remote Session Banner - Install** component. Quick jobs run as the local system account.
 2. If you added `usrUdfSlot`, set it in the run dialog.
 3. Open the job's **stdout**. Expected output:
-   - First run: a table showing `RemoteSessionMonitor` and `RemoteSessionBanner` tasks, with the monitor `Running`.
-   - Second run: `Already current and healthy: 1.0.3.`
+   - First run: progress lines (`Monitor verification: elapsed ...`) about once a minute until the monitor is verified. This is usually quick, but can take several minutes on slow or busy endpoints. Then a table showing `RemoteSessionMonitor` and `RemoteSessionBanner` tasks, with the monitor `Running`.
+   - Second run: `Already current and healthy: 1.0.4.`
 4. If you see `Deployment deferred: active remote session detected`, wait for the session to end and run it again.
 
 ## Verify the deployment
@@ -162,6 +163,7 @@ Use an elevated **64-bit** Windows PowerShell console, in the folder with all th
 | `Existing identity logging filter` | Another deployment already added a similar rule. Uninstall it first. |
 | `Uninstall the existing public version before changing its UDF slot` | Run Uninstall, then reinstall with the new slot. |
 | `Deployment deferred` | A remote session is active. It retries on the next run. |
+| `Monitor startup verification timed out after 20 minutes` | The files and tasks are in place, but the monitor never showed a live heartbeat. Check `monitor-error.log` (the last lines are printed in stdout) and confirm the component timeout is 1800 seconds. |
 | No banner appears | Check that a user is signed in interactively and `RemoteSessionBanner` is running. |
 | UDF not updating | Check `monitor-error.log`, and allow time for the agent upload. |
 | Name shows `Web Remote technician` | Identity wasn't found in the logs. Check the logging rule was added. |
