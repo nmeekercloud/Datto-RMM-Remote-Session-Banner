@@ -18,7 +18,7 @@ foreach ($file in $files) {
 }
 if (!(Test-Path 'HKLM:\SOFTWARE\CentraStage')) { throw 'Datto RMM registry key missing.' }
 # Increment for every payload release.
-$ComponentVersion = [version]'1.0.4'
+$ComponentVersion = [version]'1.0.5'
 $versionKey = 'HKLM:\SOFTWARE\RemoteSessionMonitor'
 $appKey = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\RemoteSessionMonitor'
 $existingSlot = Get-ItemPropertyValue -Path $versionKey -Name UdfSlot -ErrorAction SilentlyContinue
@@ -48,7 +48,7 @@ try {
 if ((Get-ItemPropertyValue -Path $appKey -Name DisplayVersion -ErrorAction SilentlyContinue) -ne $ComponentVersion.ToString()) { $healthy = $false }
 if ($installedVersion -eq $ComponentVersion -and $healthy) {
     . (Join-Path $install 'Logging.ps1')
-    Set-WebRemoteIdentityLogging
+    Set-WebRemoteIdentityLogging -AllowUnavailable
     Write-Output "Already current and healthy: $ComponentVersion."
     exit 0
 }
@@ -96,7 +96,7 @@ foreach($file in ($files + @('Uninstall.ps1'))) {
     if($LASTEXITCODE -ne 0){throw "ACL reset failed: $dest"}
 }
 . (Join-Path $install 'Logging.ps1')
-Set-WebRemoteIdentityLogging
+Set-WebRemoteIdentityLogging -AllowUnavailable
 $ps=Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
 $monitorAction=New-ScheduledTaskAction -Execute $ps -Argument ('-NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy Bypass -File "'+(Join-Path $install 'Monitor.ps1')+'"')
 $bannerAction=New-ScheduledTaskAction -Execute (Join-Path $env:SystemRoot 'System32\wscript.exe') -Argument ('"'+(Join-Path $install 'LaunchBanner.vbs')+'"')

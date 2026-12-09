@@ -1,8 +1,13 @@
-﻿$paths = @("$env:ProgramData\CentraStage\AEMAgent\DataLog\webremote.log", "${env:ProgramFiles(x86)}\CentraStage\log.txt")
+﻿. (Join-Path $PSScriptRoot 'Logging.ps1')
+$agentDir = Get-DattoAgentDirectory
+$webPath = if ($agentDir) { Join-Path $agentDir 'DataLog\webremote.log' } else { $null }
+$splashPath = "${env:ProgramFiles(x86)}\CentraStage\log.txt"
+$paths = @($webPath,$splashPath) | Where-Object { $_ }
 $created = @{}; $offset = @{}; $pending = @{}; $web = @{}; $st = New-Object System.Collections.ArrayList
 foreach($p in $paths){ $offset[$p]=0L; $pending[$p]=''; if(Test-Path $p){$item=Get-Item $p; $offset[$p]=$item.Length; $created[$p]=$item.CreationTimeUtc} else {Write-Warning "Missing log: $p"} }
 function Read-NewLines($p){
- if(!(Test-Path $p)){return}
+ if(!$p -or !(Test-Path -LiteralPath $p)){return}
+ if(!$offset.ContainsKey($p)){$offset[$p]=0L;$pending[$p]=''}
  $f=$null; $r=$null
  try {
  $f=[IO.File]::Open($p,'Open','Read','ReadWrite, Delete')
@@ -24,7 +29,6 @@ $state=Join-Path $root 'state.json'
 $udfSlot = [int](Get-ItemPropertyValue -Path 'HKLM:\SOFTWARE\RemoteSessionMonitor' -Name UdfSlot)
 if ($udfSlot -lt 1 -or $udfSlot -gt 30) { throw 'Invalid UDF slot.' }
 $udfName = 'Custom' + $udfSlot
-. (Join-Path $PSScriptRoot 'Logging.ps1')
 $lastLoggingCheck=[datetime]::MinValue
 # Direct identity evidence is keyed strictly to the Datto session GUID.
 $logNames=@{}
@@ -65,6 +69,7 @@ $lastUdfWrite=[datetime]::MinValue
 # Recover existing Web Remote sessions at startup
 $bootTime = (Get-CimInstance Win32_OperatingSystem).LastBootUpTime
 
+function Recover-WebSessions {
 $activeProcesses = @{}
 
 Get-CimInstance Win32_Process -Filter "Name='RMM.WebRemote.exe'" |
@@ -75,8 +80,8 @@ Get-CimInstance Win32_Process -Filter "Name='RMM.WebRemote.exe'" |
         $activeProcesses[[int]$_.ProcessId] = $_
     }
 
-if ($activeProcesses.Count -gt 0 -and (Test-Path $paths[0])) {
-    foreach ($entry in (Get-Content $paths[0] -Tail 10000)) {
+if ($activeProcesses.Count -gt 0 -and $webPath -and (Test-Path -LiteralPath $webPath)) {
+    foreach ($entry in (Get-Content -LiteralPath $webPath -Tail 10000)) {
         Read-LogIdentity $entry
         if ($entry -notmatch 'Joined WebChannel|Connection ended successfully|Received disconnect signal from browser') {
             continue
@@ -123,6 +128,9 @@ if ($activeProcesses.Count -gt 0 -and (Test-Path $paths[0])) {
     }
 }
 
+}
+Recover-WebSessions
+
 # Restore names only for recovered, independently validated session IDs and processes.
 try {
     $saved = Get-Content -LiteralPath $state -Raw | ConvertFrom-Json
@@ -142,11 +150,26 @@ while($true){
  try {
  if (((Get-Date)-$lastLoggingCheck).TotalSeconds -ge 60) {
     $lastLoggingCheck=Get-Date
+    $resolved = Get-DattoAgentDirectory
+    if ($resolved) {
+        $newPath = Join-Path $resolved 'DataLog\webremote.log'
+        if ($newPath -ne $webPath) {
+            if ($webPath) { $offset.Remove($webPath); $pending.Remove($webPath); $created.Remove($webPath) }
+            $webPath = $newPath
+            $web.Clear(); $logNames.Clear()
+            $offset[$webPath]=0L; $pending[$webPath]=''
+            if (Test-Path -LiteralPath $webPath) {
+                $item=Get-Item -LiteralPath $webPath
+                $offset[$webPath]=$item.Length; $created[$webPath]=$item.CreationTimeUtc
+                Recover-WebSessions
+            }
+        }
+    }
     try { Set-WebRemoteIdentityLogging | Out-Null } catch {
         try { Add-Content -LiteralPath (Join-Path $root 'monitor-error.log') -Value "$(Get-Date -Format o) Logging: $($_.Exception.Message)" } catch {}
     }
  }
- foreach($line in (Read-NewLines $paths[0])){
+ foreach($line in (Read-NewLines $webPath)){
     Read-LogIdentity $line
     if($line -match 'Joined WebChannel|Connection ended successfully|Received disconnect signal from browser'){
         try {
@@ -186,7 +209,7 @@ while($true){
         }
     }
 }
- foreach($line in (Read-NewLines $paths[1])){
+ foreach($line in (Read-NewLines $splashPath)){
  if($line -match 'Setting up Splashtop session with connecting text: ([^|]+)'){
  $name=$Matches[1].Trim(); $null=$st.Add(@{Name=$name; Short=(ShortName $name)})
  } elseif($line -match 'Remote session to send to CS - User=([^,]+), Type=splashtop'){

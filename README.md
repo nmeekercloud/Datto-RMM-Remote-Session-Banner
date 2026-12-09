@@ -1,6 +1,6 @@
 # Datto RMM Remote Session Banner
 
-> **Public beta (v1.0.4).** Unofficial community project, not affiliated with or supported by Datto or Kaseya. Not yet validated against a live Datto tenant. Test on a non-production device first.
+> **Public beta (v1.0.5).** Unofficial community project, not affiliated with or supported by Datto or Kaseya. Not yet validated against a live Datto tenant. Test on a non-production device first.
 
 Shows a movable, semi-transparent banner on Windows endpoints while a Datto **Web Remote** or **Splashtop** session is active. It also writes the active technicians (first name plus last initial) to a Datto RMM device **UDF**, so you can see who is connected from the RMM console.
 
@@ -84,7 +84,7 @@ You will create two components. Install is required. Uninstall is strongly recom
 2. If you added `usrUdfSlot`, set it in the run dialog.
 3. Open the job's **stdout**. Expected output:
    - First run: progress lines (`Monitor verification: elapsed ...`) about once a minute until the monitor is verified. This is usually quick, but can take several minutes on slow or busy endpoints. Then a table showing `RemoteSessionMonitor` and `RemoteSessionBanner` tasks, with the monitor `Running`.
-   - Second run: `Already current and healthy: 1.0.4.`
+   - Second run: `Already current and healthy: 1.0.5.`
 4. If you see `Deployment deferred: active remote session detected`, wait for the session to end and run it again.
 
 ## Verify the deployment
@@ -119,7 +119,7 @@ To upgrade later, raise `$ComponentVersion` in `Install.ps1`, re-attach the chan
 
 **Datto:** run the **[WIN] Remote Session Banner - Uninstall** component as the system account, as a quick job or a scheduled job.
 
-**What it does:** stops and removes both tasks and their files, removes the logging rule it added, sets the UDF to `Not Installed`, and removes the registry entries. It doesn't touch unrelated vendor settings or backups.
+**What it does:** stops and removes both tasks and their files, removes the logging rule it added, sets the UDF to `Not Installed`, and removes the registry entries. It doesn't touch unrelated vendor settings or backups. It searches the standard and any alternate `CentraStage*` data folders for its own logging rule.
 
 **Changing the UDF slot:** uninstall first, wait for the agent to upload `Not Installed`, then reinstall with the new slot.
 
@@ -145,6 +145,7 @@ Use an elevated **64-bit** Windows PowerShell console, in the folder with all th
 ## How it works
 
 - The monitor reads the Datto Web Remote and agent logs and updates `state.json` roughly every 750 ms.
+- The Web Remote log location is found from the running Datto agent (`AEMAgent`, falling back to `RMM.WebRemote`), so alternate roots such as `CentraStage_a` work. The monitor rechecks every 60 seconds and switches paths if the agent moves.
 - The UDF is rewritten when it changes and every 15 seconds.
 - Web Remote names are tied to the session GUID from log events.
 - Splashtop is detected from agent connect and disconnect messages.
@@ -158,7 +159,7 @@ Use an elevated **64-bit** Windows PowerShell console, in the folder with all th
 | `Missing component attachment` | An attachment is missing or renamed. Re-attach all six files with the exact names. |
 | `Run this installer using 64-bit Windows PowerShell` | Run the component as the system account on a 64-bit OS. |
 | `Datto RMM registry key missing` | The Datto agent isn't installed on the device. |
-| `Web Remote directory missing` | Web Remote isn't installed or hasn't run yet. |
+| `Active Web Remote logging configurations unavailable` (install warning) | Web Remote isn't installed or hasn't run yet. The install continues and the monitor retries every 60 seconds. |
 | `Unsupported Web Remote logging configuration` | The vendor `nlog.config` differs from what was tested. Review it manually. |
 | `Existing identity logging filter` | Another deployment already added a similar rule. Uninstall it first. |
 | `Uninstall the existing public version before changing its UDF slot` | Run Uninstall, then reinstall with the new slot. |
