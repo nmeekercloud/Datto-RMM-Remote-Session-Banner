@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.0.7 — public beta
+
+- Web Remote 2.0: sessions are detected from the LibWebRTC streaming event, and the technician name now resolves correctly instead of showing only "Web Remote technician".
+- Identity: names are read from structured ConnectionRequest log records and matched to the session GUID. Plain and wrapped GUIDs are both accepted; a malformed or mismatched ID rejects the identity.
+- Identity: a single initial menu request within 120 seconds can supply a provisional name (marked Provisional in state.json). Multiple candidates, missing evidence or expired requests fall back to "Web Remote technician". Set `$identityWindowSeconds` to 0 in Monitor.ps1 to disable inference.
+- Install and Monitor: active-session deferral and startup recovery now recognise both `--web-remote` and `--video` RMM.WebRemote processes.
+- Monitor: clipboard and DataChannel log lines are ignored; recovery re-reads the last 10,000 log lines.
+- Version 1.0.6 was an interim build that was never published. Upgrade directly from 1.0.5.
+- Replace Install.ps1 and Monitor.ps1 in the install component. Logging.ps1, Banner.ps1, LaunchBanner.vbs, the wrappers and the uninstall component are unchanged.
+- Not validated against a live Datto tenant. Provisional names must not be used for auditing.
+
 ## 1.0.5 — public beta
 
 - Web Remote: resolves the active Datto agent directory from the running AEMAgent process (falling back to RMM.WebRemote), so alternate roots such as CentraStage_a are supported. Stale directories are not selected by existence alone.

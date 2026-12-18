@@ -18,7 +18,7 @@ foreach ($file in $files) {
 }
 if (!(Test-Path 'HKLM:\SOFTWARE\CentraStage')) { throw 'Datto RMM registry key missing.' }
 # Increment for every payload release.
-$ComponentVersion = [version]'1.0.5'
+$ComponentVersion = [version]'1.0.7'
 $versionKey = 'HKLM:\SOFTWARE\RemoteSessionMonitor'
 $appKey = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\RemoteSessionMonitor'
 $existingSlot = Get-ItemPropertyValue -Path $versionKey -Name UdfSlot -ErrorAction SilentlyContinue
@@ -53,7 +53,7 @@ if ($installedVersion -eq $ComponentVersion -and $healthy) {
     exit 0
 }
 # Avoid interrupting known sessions. A stale/missing state is not proof of inactivity.
-$remoteProcesses = @(Get-CimInstance Win32_Process -Filter "Name='RMM.WebRemote.exe'" | Where-Object { $_.CommandLine -match '\s--web-remote(?:\s|$)' })
+$remoteProcesses = @(Get-CimInstance Win32_Process -Filter "Name='RMM.WebRemote.exe'" | Where-Object { $_.CommandLine -match '\s--(?:web-remote|video)(?:\s|$)' })
 if (($liveState -and $liveState.Active) -or $remoteProcesses.Count) {
     Write-Output 'Deployment deferred: active remote session detected. Retry on next scheduled run.'
     exit 0
